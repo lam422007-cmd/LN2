@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI English Pronunciation Checker</title>
+    <style>
+        :root {
+            --primary: #4a6fa5;
+            --success: #2ec4b6;
+            --danger: #e71d36;
+            --dark: #011627;
+            --light: #f6f8fa;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--light);
+            color: var(--dark);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 600px;
+        }
+
+        h1 {
+            text-align: center;
+            color: var(--primary);
+            margin-bottom: 30px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            font-weight: bold;
+            display: block;
+            margin-bottom: 8px;
+        }
+
+        textarea {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            font-size: 16px;
+            resize: vertical;
+            box-sizing: border-box;
+        }
+
+        textarea:focus {
+            border-color: var(--primary);
+            outline: none;
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 25px;
+        }
+
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            font-weight: bold;
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        #btn-speak-target {
+            background-color: #e2eafc;
+            color: var(--primary);
+        }
+
+        #btn-record {
+            background-color: var(--primary);
+            color: white;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        #btn-record.recording {
+            background-color: var(--danger);
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+
+        .result-box {
+            background: #f8f9fa;
+            border-radius: 12px;
+            padding: 20px;
+            border-left: 5px solid #ccc;
+            display: none;
+        }
+
+        .result-box.show {
+            display: block;
+        }
+
+        .score {
+            font-size: 24px;
+            font-weight: bold;
+            text-align: center;
+            margin-bottom: 15px;
+        }
+
+        .word-diff {
+            font-size: 18px;
+            line-height: 1.6;
+            margin-bottom: 15px;
+            padding: 10px;
+            background: white;
+            border-radius: 8px;
+            border: 1px solid #eee;
+        }
+
+        .correct {
+            color: var(--success);
+            font-weight: 600;
+        }
+
+        .incorrect {
+            color: var(--danger);
+            text-decoration: line-through;
+            font-weight: 600;
+        }
+
+        .missing {
+            color: #ff9f1c;
+            font-style: italic;
+        }
+
+        .feedback {
+            font-size: 15px;
+            color: #555;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Accent Checker (US English)</h1>
+    
+    <div class="form-group">
+        <label for="target-text">Câu mẫu (Bạn có thể tự sửa lại theo ý muốn):</label>
+        <textarea id="target-text" rows="3">Hello, welcome to the world of artificial intelligence. Practice makes perfect!</textarea>
+    </div>
+
+    <div class="controls">
+        <button id="btn-speak-target" type="button">🔊 Nghe câu mẫu</button>
+        <button id="btn-record" type="button">🎙️ Bấm để nói</button>
+    </div>
+
+    <div id="result-area" class="result-box">
+        <div id="score-display" class="score">Điểm số: --</div>
+        
+        <label>So sánh chi tiết (Xanh: Đúng | Đỏ: Sai/Thiếu):</label>
+        <div id="diff-display" class="word-diff"></div>
+        
+        <div id="feedback-display" class="feedback"></div>
+    </div>
+</div>
+
+<script>
+    // Kiểm tra tính tương thích của trình duyệt
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const SpeechSynthesis = window.speechSynthesis;
+
+    if (!SpeechRecognition) {
+        alert("Trình duyệt của bạn không hỗ trợ nhận diện giọng nói. Vui lòng dùng Google Chrome hoặc Microsoft Edge.");
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'en-US'; // Thiết lập chuẩn giọng Anh - Mỹ
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    // Các thành phần giao diện
+    const targetTextImg = document.getElementById('target-text');
+    const btnRecord = document.getElementById('btn-record');
+    const btnSpeakTarget = document.getElementById('btn-speak-target');
+    const resultArea = document.getElementById('result-area');
+    const scoreDisplay = document.getElementById('score-display');
+    const diffDisplay = document.getElementById('diff-display');
+    const feedbackDisplay = document.getElementById('feedback-display');
+
+    let isRecording = false;
+
+    // 1. Chức năng đọc mẫu (Text-to-Speech) chuẩn Mỹ
+    btnSpeakTarget.addEventListener('click', () => {
+        if (SpeechSynthesis.speaking) {
+            SpeechSynthesis.cancel();
+            return;
+        }
+        const utterance = new SpeechSynthesisUtterance(targetTextImg.value);
+        utterance.lang = 'en-US'; // Giọng đọc chuẩn Mỹ
+        SpeechSynthesis.speak(utterance);
+    });
+
+    // 2. Chức năng ghi âm và nhận diện giọng nói
+    btnRecord.addEventListener('click', () => {
+        if (!isRecording) {
+            recognition.start();
+        } else {
+            recognition.stop();
+        }
+    });
+
+    recognition.onstart = () => {
+        isRecording = true;
+        btnRecord.textContent = "🛑 Đang nghe... Bấm để dừng";
+        btnRecord.classList.add('recording');
+    };
+
+    recognition.onend = () => {
+        isRecording = false;
+        btnRecord.textContent = "🎙️ Bấm để nói";
+        btnRecord.classList.remove('recording');
+    };
+
+    recognition.onerror = (event) => {
+        console.error(event.error);
+        alert("Có lỗi xảy ra khi nhận diện giọng nói: " + event.error);
+    };
+
+    recognition.onresult = (event) => {
+        const userSpeech = event.results[0][0].transcript;
+        analyzePronunciation(targetTextImg.value, userSpeech);
+    };
+
+    // 3. Thuật toán so sánh và chấm điểm phát âm câu
+    function cleanWord(word) {
+        return word.toLowerCase().replace(/[.,\/#!$%\^&\*;:{}=\-_`~()?]/g, "").trim();
+    }
+
+    function analyzePronunciation(target, user) {
+        const targetWords = target.split(/\s+/);
+        const userWords = user.split(/\s+/).map(cleanWord);
+        
+        let correctCount = 0;
+        let htmlDiff = "";
+        let userIdx = 0;
+
+        // Tiến hành so sánh từng từ của câu gốc với câu người dùng nói
+        targetWords.forEach((origWord) => {
+            const cleanedOrig = cleanWord(origWord);
+            if (cleanedOrig === "") return;
+
+            // Tìm từ khớp trong phạm vi gần (tránh lệch hàng loạt nếu lỡ đọc thiếu 1 từ)
+            let foundIndex = -1;
+            for (let i = userIdx; i < Math.min(userIdx + 3, userWords.length); i++) {
+                if (userWords[i] === cleanedOrig) {
+                    foundIndex = i;
+                    break;
+                }
+            }
+
+            if (foundIndex !== -1) {
+                // Phát âm đúng
+                htmlDiff += `<span class="correct">${origWord}</span> `;
+                correctCount++;
+                userIdx = foundIndex + 1; // Dịch chuyển vị trí kiểm tra tiếp theo
+            } else {
+                // Phát âm sai hoặc thiếu từ
+                if(userWords[userIdx] && userWords[userIdx] !== cleanedOrig) {
+                    htmlDiff += `<span class="incorrect" title="Bạn nói thành: ${userWords[userIdx]}">${origWord}</span> `;
+                    userIdx++;
+                } else {
+                    htmlDiff += `<span class="missing">${origWord}</span> `;
+                }
+            }
+        });
+
+        // Tính toán điểm số phần trăm
+        const finalScore = Math.round((correctCount / targetWords.length) * 100);
+
+        // Hiển thị kết quả ra giao diện
+        scoreDisplay.textContent = `Điểm số: ${finalScore}/100`;
+        if (finalScore >= 80) {
+            scoreDisplay.style.color = "var(--success)";
+            feedbackDisplay.innerHTML = `<strong>Nhận xét:</strong> Tuyệt vời! Bạn phát âm rất chuẩn giọng Mỹ.`;
+        } else if (finalScore >= 50) {
+            scoreDisplay.style.color = "#ff9f1c";
+            feedbackDisplay.innerHTML = `<strong>Nhận xét:</strong> Khá tốt, nhưng có một số từ chưa chuẩn hoặc bị sót. Hãy rê chuột (hoặc bấm) vào chữ màu đỏ để xem từ bạn đọc sai, hoặc sửa các chữ nghiêng.`;
+        } else {
+            scoreDisplay.style.color = "var(--danger)";
+            feedbackDisplay.innerHTML = `<strong>Nhận xét:</strong> Cố gắng lên! Bạn cần nghe lại câu mẫu, chú ý nhấn trọng âm và phát âm rõ chữ hơn.`;
+        }
+
+        diffDisplay.innerHTML = htmlDiff;
+        resultArea.classList.add('show');
+        resultArea.scrollIntoView({ behavior: 'smooth' });
+    }
+</script>
+
+</body>
+</html>
